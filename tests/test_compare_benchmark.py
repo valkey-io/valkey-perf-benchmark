@@ -548,6 +548,52 @@ class TestDiscoverConfigKeys:
             f"signature; baseline={list(baseline_groups)} new={list(new_groups)}"
         )
 
+    def test_mixed_children_pair_across_commits_in_their_own_group(self):
+        # Rows shaped like the Zipfian scenario in configs/tiering.json produces: one
+        # mixed scenario whose two children differ in test_id, test_phase and
+        # clients. Each child groups with its counterpart from the other
+        # commit, so no comparison pair is split across groups.
+        def _rows(commit, write_rps, read_rps):
+            shared = {
+                "commit": commit,
+                "pipeline": 1,
+                "io_threads": 1,
+                "data_size": 512,
+                "duration": 60,
+                "group": 1,
+                "scenario": "zipf80",
+                "status": "success",
+                "benchmark_mode": "duration",
+            }
+            return [
+                {
+                    **shared,
+                    "test_id": "1_zipf80_write_set",
+                    "test_phase": "mixed_write",
+                    "command": "SET",
+                    "clients": 40,
+                    "rps": write_rps,
+                },
+                {
+                    **shared,
+                    "test_id": "1_zipf80_read_get",
+                    "test_phase": "mixed_read",
+                    "command": "GET",
+                    "clients": 160,
+                    "rps": read_rps,
+                },
+            ]
+
+        baseline_groups = group_by_static_configuration(_rows("aaa", 26256.1, 89260.6))
+        new_groups = group_by_static_configuration(_rows("bbb", 26500.0, 89900.0))
+
+        assert len(baseline_groups) == 2
+        shared = set(baseline_groups) & set(new_groups)
+        assert len(shared) == 2
+        for signature in shared:
+            commands = {item["command"] for item in baseline_groups[signature]["items"]}
+            assert len(commands) == 1
+
 
 # --- group_by_command ---
 
@@ -1097,6 +1143,38 @@ class TestComparisonPipeline:
         # Verify version extraction worked
         assert baseline_ver == "base111"
         assert new_ver == "new2222"
+
+    def test_summary_line_leaves_out_descriptions_and_test_ids(self):
+        def runs(commit, base_rps, scenario):
+            return [
+                {
+                    **self._make_run(rps, 1.0, 0.8, 1.5, 2.0, commit=commit),
+                    "scenario": scenario,
+                    "scenario_description": "A long description of " + scenario,
+                    "test_id": "1_" + scenario,
+                    "test_phase": "mixed_read",
+                }
+                for rps in (base_rps - 1000, base_rps, base_rps + 1000)
+            ]
+
+        baseline = average_multiple_runs(
+            runs("base111", 100000, "zipf80") + runs("base111", 50000, "unif80")
+        )
+        new = average_multiple_runs(
+            runs("new2222", 120000, "zipf80") + runs("new2222", 50000, "unif80")
+        )
+        groups, base_ver, new_ver, base_repo, new_repo = create_comparison_table_data(
+            baseline, new, "rps"
+        )
+        report = format_comparison_report(
+            groups, base_ver, new_ver, base_repo, new_repo
+        )
+
+        summary = report.split("<details>")[0]
+        assert "scenario=zipf80" in summary
+        assert "description" not in summary
+        assert "test_id" not in summary
+        assert "test_phase" not in summary
 
     def test_significance_direction_by_metric_type(self):
         # Latency decrease = improvement
