@@ -82,11 +82,13 @@ jobs:
           repository: ${{ inputs.valkey_repo }}
           ref: ${{ inputs.valkey_ref }}
           path: valkey
+          persist-credentials: false
 
       - name: Checkout Valkey Benchmark
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           path: valkey-perf-benchmark
+          persist-credentials: false
 
       - name: Install dependencies
         working-directory: valkey-perf-benchmark
@@ -138,7 +140,6 @@ jobs:
             --valkey-path ../valkey \
             --config "results/$VALKEY_SHA/resolved-config.json" \
             --repository "$VALKEY_REPO" \
-            --target-ip ${{ secrets.EC2_ARM64_IP }} \
             --results-dir results \
             --runs "$NUM_RUN"
 
@@ -159,6 +160,29 @@ jobs:
                         f"{r.get('populate_bytes_per_key', '')} | {str(r.get('error', ''))[:80]} |")
           EOF
           grep -h "Skipping scenario" results/*/logs.txt | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Fail when no scenario succeeded
+        working-directory: valkey-perf-benchmark
+        run: |
+          python - <<'EOF'
+          import glob, json, sys
+
+          paths = glob.glob("results/*/metrics.json") or ["results/*/metrics.json"]
+          failed = False
+          for path in paths:
+              try:
+                  with open(path) as f:
+                      rows = json.load(f)
+              except FileNotFoundError:
+                  rows = []
+              ok = [r for r in rows if r.get("status") != "failed" and "rps" in r]
+              if not ok:
+                  print(f"::error::{path} has no successful rows")
+                  failed = True
+              else:
+                  print(f"{len(ok)} of {len(rows)} rows succeeded")
+          sys.exit(1 if failed else 0)
+          EOF
 
       - name: Upload results and resolved config
         if: always()
