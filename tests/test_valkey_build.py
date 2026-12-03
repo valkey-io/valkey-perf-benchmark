@@ -111,3 +111,12 @@ class TestBuildSkip:
         _git_tree(tmp_path)
         (tmp_path / "src" / "valkey-server").unlink()
         assert _build_count(tmp_path, [None, None]) == 2
+
+    def test_build_of_an_edited_tree_drops_the_old_stamp(self, tmp_path):
+        _git_tree(tmp_path)
+        assert _build_count(tmp_path, [None]) == 1
+        (tmp_path / "README").write_text("changed\n")
+        assert _build_count(tmp_path, [None]) == 1
+        # back at the clean commit, the binary is still the edited build
+        (tmp_path / "README").write_text("x\n")
+        assert _build_count(tmp_path, [None]) == 1

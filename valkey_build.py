@@ -115,6 +115,11 @@ class ServerBuilder:
             logging.info(f"Valkey is already built for {stamp.strip()}, skipping")
             return
 
+        # A stamp left from an older build must not survive a failed rebuild.
+        old_stamp = stamp_file or self._stamp_file()
+        if old_stamp:
+            old_stamp.unlink(missing_ok=True)
+
         logging.info(f"Building with TLS {'enabled' if self.tls_mode else 'disabled'}")
         self._run(["make", "distclean"], cwd=self.valkey_dir)
         if self.tls_mode:
