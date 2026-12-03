@@ -1415,7 +1415,7 @@ only when the server runs on the sampling machine. `disk` samples the whole disk
 source to its options object, and `cpu_range` pins the sampler thread.
 
 The sampler reads the server through one persistent client per scenario, with the same TLS
-settings as the benchmark when `tls_mode` is on. Each read times out after 2 seconds.
+settings as the benchmark when `tls_mode` is on. Each read times out after 10 seconds.
 
 Rows from every scenario, run and config set are appended to
 `results/<commit>/timeseries.jsonl`, one JSON object per line. Each row holds the same
