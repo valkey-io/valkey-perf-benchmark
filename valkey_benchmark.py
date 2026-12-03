@@ -842,6 +842,9 @@ class ClientRunner:
 
         logging.info(f"Running scenario: {scenario_id} (type: {scenario_type})")
 
+        self._prepare_server_state(scenario, config_set)
+
+        # After the restart, so a server the last scenario crashed is back up.
         missing = self._missing_commands(scenario)
         if missing:
             logging.warning(
@@ -850,7 +853,8 @@ class ClientRunner:
             )
             return None
 
-        self._prepare_server_state(scenario, config_set)
+        for setup_cmd in scenario.get("setup_commands", []):
+            self._execute_setup_command(setup_cmd)
 
         seed_val = self._draw_scenario_seed(scenario, origin_simple)
 
@@ -955,7 +959,6 @@ class ClientRunner:
                 self._stop_scenario_profiling(
                     profiler, scenario_profiling_enabled, profile_id
                 )
-                self._restore_active_expiry()
                 self._run_post_commands(scenario)
 
         except Exception as e:
@@ -976,11 +979,14 @@ class ClientRunner:
                     warmup=scenario.get("warmup_inline", warmup_duration),
                     group_description=group_description,
                 )
+        finally:
+            # Covers a populate or warmup failure as well as the measured run.
+            self._restore_active_expiry()
 
         return None
 
     def _prepare_server_state(self, scenario, config_set):
-        """Clean server state before a scenario runs, then run setup commands.
+        """Clean server state before a scenario runs.
 
         Restart when a launcher is available; otherwise flush the database.
         """
@@ -992,9 +998,6 @@ class ClientRunner:
                     self._apply_config_set(config_set)
             else:
                 self._flush_database()
-
-        for setup_cmd in scenario.get("setup_commands", []):
-            self._execute_setup_command(setup_cmd)
 
     def _draw_scenario_seed(self, scenario, origin_simple):
         """Draw one seed shared by a populate pass and its main run."""

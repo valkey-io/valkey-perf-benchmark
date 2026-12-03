@@ -122,16 +122,29 @@ class TestMissingCommands:
         assert minimal_client_runner._missing_commands({}) == []
         client.execute_command.assert_not_called()
 
-    def test_scenario_is_skipped_before_server_state_changes(
-        self, minimal_client_runner
-    ):
+    def test_scenario_is_skipped_after_the_server_restarts(self, minimal_client_runner):
         runner = minimal_client_runner
+        calls = []
         with (
-            patch.object(runner, "_missing_commands", return_value=["SEXPIRE"]),
-            patch.object(runner, "_prepare_server_state") as prepare,
+            patch.object(
+                runner,
+                "_prepare_server_state",
+                side_effect=lambda *a: calls.append("prepare"),
+            ),
+            patch.object(
+                runner,
+                "_missing_commands",
+                side_effect=lambda s: calls.append("check") or ["SEXPIRE"],
+            ),
+            patch.object(runner, "_execute_setup_command") as setup,
+            patch.object(runner, "_populate_scenario_keyspace") as populate,
         ):
             result = runner._run_single_scenario(
-                {"id": "s", "command": "SEXPIRE k 1 MEMBERS 1 m"},
+                {
+                    "id": "s",
+                    "command": "SEXPIRE k 1 MEMBERS 1 m",
+                    "setup_commands": ["SEXPIRE k 1 MEMBERS 1 m"],
+                },
                 1,
                 None,
                 MagicMock(),
@@ -139,7 +152,9 @@ class TestMissingCommands:
                 "default",
             )
         assert result is None
-        prepare.assert_not_called()
+        assert calls == ["prepare", "check"]
+        setup.assert_not_called()
+        populate.assert_not_called()
 
 
 class TestPopulateMemory:
@@ -304,20 +319,47 @@ class TestExpiredRunChecks:
         verify.assert_not_called()
         finish.assert_called_once()
 
-    def test_failed_run_turns_active_expiry_back_on(self, minimal_client_runner):
+    @pytest.mark.parametrize(
+        "failing", ["_run_scenario_warmup", "_execute_benchmark_run"]
+    )
+    def test_failed_run_turns_active_expiry_back_on(
+        self, minimal_client_runner, failing
+    ):
         runner = minimal_client_runner
-        runner._reclaimed_baseline = 3
+
+        def preload_turns_expiry_off(spec):
+            runner._reclaimed_baseline = 3
+            return {}
 
         @contextmanager
         def ctx():
             yield "client"
 
+        @contextmanager
+        def no_sampling(*a, **kw):
+            yield {}
+
         with (
+            patch.object(runner, "_prepare_server_state"),
+            patch.object(runner, "_missing_commands", return_value=[]),
+            patch.object(runner, "_keys_and_used_memory", return_value=(0, 0)),
+            patch.object(runner, "_run_preload", side_effect=preload_turns_expiry_off),
+            patch.object(runner, "_run_scenario_warmup"),
+            patch.object(runner, "_per_second_sampling", no_sampling),
+            patch.object(runner, failing, side_effect=RuntimeError("boom")),
+            patch.object(runner, "_create_failure_marker", return_value="marker"),
             patch.object(runner, "_client_context", ctx),
             patch("valkey_benchmark.preload.set_active_expire") as sae,
         ):
-            runner._restore_active_expiry()
-            runner._restore_active_expiry()
+            result = runner._run_single_scenario(
+                {"id": "s", "command": "SCARD s:0", "preload": EXPIRED_PRELOAD},
+                1,
+                None,
+                MagicMock(),
+                {},
+                "default",
+            )
+        assert result == "marker"
         sae.assert_called_once_with("client", True)
         assert runner._reclaimed_baseline is None
 
