@@ -1737,14 +1737,14 @@
           "type": "grafana-postgresql-datasource",
           "uid": "PDA4518EDFA6642B8"
         },
-        "definition": "SELECT LEFT(commit, 8) || ' (' || to_char(MAX(run_started_at), 'YYYY-MM-DD') || ')' AS __text, commit AS __value FROM benchmark_timeseries_tiering WHERE config_name IN ($config_name) AND test_id = '$test_id' GROUP BY commit ORDER BY MAX(run_started_at) DESC",
+        "definition": "SELECT LEFT(commit, 8) || ' (' || to_char(MAX(timestamp), 'YYYY-MM-DD') || ')' AS __text, commit AS __value FROM benchmark_timeseries_tiering WHERE config_name IN ($config_name) AND test_id = '$test_id' GROUP BY commit ORDER BY MAX(timestamp) DESC",
         "hide": 0,
         "includeAll": false,
         "label": "Commit",
         "multi": true,
         "name": "commit",
         "options": [],
-        "query": "SELECT LEFT(commit, 8) || ' (' || to_char(MAX(run_started_at), 'YYYY-MM-DD') || ')' AS __text, commit AS __value FROM benchmark_timeseries_tiering WHERE config_name IN ($config_name) AND test_id = '$test_id' GROUP BY commit ORDER BY MAX(run_started_at) DESC",
+        "query": "SELECT LEFT(commit, 8) || ' (' || to_char(MAX(timestamp), 'YYYY-MM-DD') || ')' AS __text, commit AS __value FROM benchmark_timeseries_tiering WHERE config_name IN ($config_name) AND test_id = '$test_id' GROUP BY commit ORDER BY MAX(timestamp) DESC",
         "refresh": 1,
         "sort": 0,
         "type": "query"
