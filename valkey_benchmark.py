@@ -83,6 +83,110 @@ def deep_merge(base: dict, override: dict) -> dict:
     return result
 
 
+def find_csv_start(lines: List[str]) -> Optional[int]:
+    """Find CSV header line index."""
+    for i, line in enumerate(lines):
+        if line.startswith('"test","rps"') or line.startswith("test,rps"):
+            return i
+    return None
+
+
+def parse_csv_row(stdout: str) -> Optional[dict]:
+    """Parse benchmark CSV output, return first row."""
+    if not stdout:
+        return None
+    lines = stdout.splitlines()
+    csv_start = find_csv_start(lines)
+    if csv_start is None:
+        return None
+    reader = csv.DictReader(lines[csv_start:])
+    for row in reader:
+        return row
+    return None
+
+
+def parse_csv_row_for_test(stdout: str, test_name: str) -> Optional[dict]:
+    """Parse CSV output of a predefined ``-t`` workload.
+
+    ``valkey-benchmark -t CMD`` emits rows whose test name may be a
+    variant of the command (e.g. ``MSET (10 keys)``), so the first row
+    whose test name starts with the benchmarked name is returned.
+    """
+    if not stdout:
+        return None
+    lines = stdout.splitlines()
+    csv_start = find_csv_start(lines)
+    if csv_start is None:
+        return None
+    for row in csv.DictReader(lines[csv_start:]):
+        if row.get("test", "").startswith(test_name):
+            return row
+    return None
+
+
+def sampling_sources(config) -> dict:
+    """Return source name to options, with the disk path defaulted.
+
+    An unset disk ``path`` falls back to
+    ``custom-server-configs.ext-storage-path`` when that is configured.
+    """
+    value = config.get("per_second_sampling")
+    options = value if isinstance(value, dict) else {}
+    configured = options.get("sources")
+    sources = {
+        name: dict(options)
+        for name, options in (
+            configured or {name: {} for name in DEFAULT_SOURCES}
+        ).items()
+    }
+    ext_storage_path = config.get("custom-server-configs", {}).get("ext-storage-path")
+    if "disk" in sources and ext_storage_path:
+        sources["disk"].setdefault("path", ext_storage_path)
+    return sources
+
+
+def process_cpus(
+    client_cpu_ranges, cores_per_client, process_idx: int
+) -> Optional[str]:
+    """Allocate ``cores_per_client`` cores to each mixed-workload process.
+
+    Cores inside the configured client pool are handed out by indexing the
+    flattened core list, so a non-contiguous pool like "10-11,20-21" gives
+    process 0 -> "10-11" and process 1 -> "20-21" (never the absent
+    "12-13"). Once the pool is exhausted the allocation continues
+    arithmetically past the last pool core and logs a warning, so an
+    undersized pool (e.g. the shipped FTS config) spills onto extra cores
+    rather than aborting the run.
+    """
+    # Flatten the pool across every range string, in order. Indexing the
+    # real core list (not first..last arithmetic) keeps a non-contiguous
+    # pool like "10-11,20-21" from handing process 1 the absent cores 12-13.
+    pool = []
+    for range_str in client_cpu_ranges:
+        pool.extend(parse_core_range(range_str))
+
+    # Processes that fit fully inside the pool get their real cores. A
+    # partial trailing slice counts as pool exhaustion for that process.
+    num_pool_processes = len(pool) // cores_per_client
+    if process_idx < num_pool_processes:
+        start = process_idx * cores_per_client
+        cores = pool[start : start + cores_per_client]
+        return format_core_list(cores)
+
+    # Pool exhausted: continue arithmetically past the last pool core and
+    # warn that processes may overlap CPU cores.
+    last_core = pool[-1]
+    spill_idx = process_idx - num_pool_processes
+    proc_start = last_core + 1 + (spill_idx * cores_per_client)
+    proc_end = proc_start + cores_per_client - 1
+    logging.warning(
+        f"Mixed process {process_idx} pinned to cores {proc_start}-{proc_end} "
+        f"which exceeds the client CPU pool ending at core {last_core}. "
+        f"Processes may overlap CPU cores."
+    )
+    return f"{proc_start}-{proc_end}" if proc_end > proc_start else str(proc_start)
+
+
 class ClientRunner:
     """Run ``valkey-benchmark`` for a given commit and configuration."""
 
@@ -621,42 +725,13 @@ class ClientRunner:
         return cmd
 
     def _find_csv_start(self, lines: List[str]) -> Optional[int]:
-        """Find CSV header line index."""
-        for i, line in enumerate(lines):
-            if line.startswith('"test","rps"') or line.startswith("test,rps"):
-                return i
-        return None
+        return find_csv_start(lines)
 
     def _parse_csv_row(self, stdout: str) -> Optional[dict]:
-        """Parse benchmark CSV output, return first row."""
-        if not stdout:
-            return None
-        lines = stdout.splitlines()
-        csv_start = self._find_csv_start(lines)
-        if csv_start is None:
-            return None
-        reader = csv.DictReader(lines[csv_start:])
-        for row in reader:
-            return row
-        return None
+        return parse_csv_row(stdout)
 
     def _parse_csv_row_for_test(self, stdout: str, test_name: str) -> Optional[dict]:
-        """Parse CSV output of a predefined ``-t`` workload.
-
-        ``valkey-benchmark -t CMD`` emits rows whose test name may be a
-        variant of the command (e.g. ``MSET (10 keys)``), so the first row
-        whose test name starts with the benchmarked name is returned.
-        """
-        if not stdout:
-            return None
-        lines = stdout.splitlines()
-        csv_start = self._find_csv_start(lines)
-        if csv_start is None:
-            return None
-        for row in csv.DictReader(lines[csv_start:]):
-            if row.get("test", "").startswith(test_name):
-                return row
-        return None
+        return parse_csv_row_for_test(stdout, test_name)
 
     def _is_cme(self) -> bool:
         """Check if cluster mode is enabled with multiple nodes."""
@@ -1370,24 +1445,7 @@ class ClientRunner:
         return value if isinstance(value, dict) else {}
 
     def _sampling_sources(self) -> dict:
-        """Return source name to options, with the disk path defaulted.
-
-        An unset disk ``path`` falls back to
-        ``custom-server-configs.ext-storage-path`` when that is configured.
-        """
-        configured = self._per_second_sampling_options().get("sources")
-        sources = {
-            name: dict(options)
-            for name, options in (
-                configured or {name: {} for name in DEFAULT_SOURCES}
-            ).items()
-        }
-        ext_storage_path = self.config.get("custom-server-configs", {}).get(
-            "ext-storage-path"
-        )
-        if "disk" in sources and ext_storage_path:
-            sources["disk"].setdefault("path", ext_storage_path)
-        return sources
+        return sampling_sources(self.config)
 
     def _start_metrics_sampler(
         self, scenario: dict, group_id, **row_metadata
@@ -1661,49 +1719,12 @@ class ClientRunner:
         return write_scenarios, read_scenarios
 
     def _get_cpu_for_mixed_process(self, process_idx: int) -> Optional[str]:
-        """Allocate ``cores_per_client`` cores to each mixed-workload process.
-
-        Cores inside the configured client pool are handed out by indexing the
-        flattened core list, so a non-contiguous pool like "10-11,20-21" gives
-        process 0 -> "10-11" and process 1 -> "20-21" (never the absent
-        "12-13"). Once the pool is exhausted the allocation continues
-        arithmetically past the last pool core and logs a warning, so an
-        undersized pool (e.g. the shipped FTS config) spills onto extra cores
-        rather than aborting the run.
-        """
         if not self.client_cpu_ranges:
             return None
-
-        cpu_alloc = self.config.get("cpu_allocation", {})
-        cores_per_client = cpu_alloc.get("cores_per_client", 1)
-
-        # Flatten the pool across every range string, in order. Indexing the
-        # real core list (not first..last arithmetic) keeps a non-contiguous
-        # pool like "10-11,20-21" from handing process 1 the absent cores 12-13.
-        pool = []
-        for range_str in self.client_cpu_ranges:
-            pool.extend(parse_core_range(range_str))
-
-        # Processes that fit fully inside the pool get their real cores. A
-        # partial trailing slice counts as pool exhaustion for that process.
-        num_pool_processes = len(pool) // cores_per_client
-        if process_idx < num_pool_processes:
-            start = process_idx * cores_per_client
-            cores = pool[start : start + cores_per_client]
-            return format_core_list(cores)
-
-        # Pool exhausted: continue arithmetically past the last pool core and
-        # warn that processes may overlap CPU cores.
-        last_core = pool[-1]
-        spill_idx = process_idx - num_pool_processes
-        proc_start = last_core + 1 + (spill_idx * cores_per_client)
-        proc_end = proc_start + cores_per_client - 1
-        logging.warning(
-            f"Mixed process {process_idx} pinned to cores {proc_start}-{proc_end} "
-            f"which exceeds the client CPU pool ending at core {last_core}. "
-            f"Processes may overlap CPU cores."
+        cores_per_client = self.config.get("cpu_allocation", {}).get(
+            "cores_per_client", 1
         )
-        return f"{proc_start}-{proc_end}" if proc_end > proc_start else str(proc_start)
+        return process_cpus(self.client_cpu_ranges, cores_per_client, process_idx)
 
     def _launch_mixed_process(
         self, sub_scenario: dict, port: int, process_idx: int, label: str

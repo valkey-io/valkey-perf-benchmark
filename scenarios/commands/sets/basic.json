@@ -1,0 +1,7 @@
+{
+  "description": "A SET cell and a GET cell at the first value of each list in configs/benchmark-configs.json",
+  "configs": [
+    "set",
+    "get"
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "benchmark-threads": 2,
+  "clients": [
+    50
+  ],
+  "cluster_mode": false,
+  "commands": [
+    "GET"
+  ],
+  "data_sizes": [
+    16
+  ],
+  "duration": 120,
+  "keyspacelen": [
+    10000000
+  ],
+  "pipelines": [
+    10
+  ],
+  "test_groups": [
+    {
+      "group": 2,
+      "scenarios": [
+        {
+          "_origin": "simple",
+          "clients": 50,
+          "data_size": 16,
+          "duration": 120,
+          "id": "GET",
+          "keyspacelen": 10000000,
+          "pipeline": 10,
+          "populate_with": "SET",
+          "restart_before": true,
+          "test": "GET",
+          "warmup_inline": 10
+        }
+      ]
+    }
+  ],
+  "tls_mode": false,
+  "warmup": 10
+}

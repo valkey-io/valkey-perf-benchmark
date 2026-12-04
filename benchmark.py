@@ -41,6 +41,7 @@ from utils.cpu_utils import (
 # ---------- Constants --------------------------------------------------------
 DEFAULT_RESULTS_ROOT = Path("results")
 DEFAULT_CONFIG_FILE = "./configs/benchmark-configs.json"
+V2_FLAG = "--v2"
 REQUIRED_KEYS = [
     "keyspacelen",
     "data_sizes",
@@ -130,8 +131,9 @@ def _validate_repository_format(value: str) -> str:
     return value
 
 
-def parse_args() -> argparse.Namespace:
-    """Parse command line arguments."""
+def _legacy_parser() -> argparse.ArgumentParser:
+    """The arguments this tool has always taken. Nothing in it is new, so a command line that ran before
+    runs the same way."""
     parser = argparse.ArgumentParser(
         description="Valkey Benchmarking Tool", allow_abbrev=False
     )
@@ -288,7 +290,46 @@ def parse_args() -> argparse.Namespace:
         "Used with configs that have cluster_mode as array (e.g., [false, true]).",
     )
 
-    args, unknown = parser.parse_known_args()
+    return parser
+
+
+def _v2_parser() -> argparse.ArgumentParser:
+    """The arguments --v2 takes: the same flag names, with --scenarios selecting scenarios, configs and sets
+    instead of filtering steps, and no --groups or --config. A value they cannot use is a message and exit 2.
+    """
+    # The old parser's flags, in a parser that lets --scenarios be defined again with its new meaning.
+    parser = argparse.ArgumentParser(
+        description="Valkey Benchmarking Tool",
+        allow_abbrev=False,
+        parents=[_legacy_parser()],
+        add_help=False,
+        conflict_handler="resolve",
+    )
+    parser.add_argument(
+        V2_FLAG,
+        action="store_true",
+        help="Run the new interface: --scenarios selects scenarios, configs and sets, and a value or "
+        "config that cannot be used is a message and exit 2 instead of a traceback.",
+    )
+    # Only --v2 loads the scenarios package, so a run without it needs nothing main did not need.
+    from scenarios import lib as scenario_lib
+
+    # --scenarios keeps its name and takes the new model's meaning, so the old step filter is replaced.
+    scenario_lib.add_select_args(parser)
+    # A config is one cell, identified by its fields, so there are no groups to pick: --groups is not a flag.
+    # --scenarios is the only selector, so a run-config file runs only without --v2: --config is not a flag.
+    for flag in ("--groups", "--config", "--cluster-mode-filter"):
+        (action,) = [a for a in parser._actions if flag in a.option_strings]
+        parser._handle_conflict_resolve(None, [(flag, action)])
+    return parser
+
+
+def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
+    """Parse command line arguments. --v2 among them picks the new interface's parser, so the new flags
+    exist only under --v2 and every other command line is parsed as it always was."""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    parser = _v2_parser() if V2_FLAG in argv else _legacy_parser()
+    args, unknown = parser.parse_known_args(argv)
     if unknown:
         parser.error(f"Unrecognized arguments: {' '.join(unknown)}")
     return args
@@ -885,6 +926,55 @@ def has_selected_scenarios(cfg: dict) -> bool:
     )
 
 
+def _prepare_valkey(args, commit_id, valkey_dir, tls_mode, build_args) -> ServerBuilder:
+    """Build the server for this commit when needed and return its builder."""
+    builder = ServerBuilder(
+        commit_id=commit_id,
+        tls_mode=tls_mode,
+        valkey_path=str(valkey_dir),
+        build_args=build_args,
+    )
+    if not args.use_running_server:
+        server_binary = valkey_dir / "src" / "valkey-server"
+        if args.valkey_path and commit_id != "HEAD":
+            # Shared directory with explicit commit: checkout, and rebuild
+            # unless the last build there was of the same commit and options
+            builder.build()
+        elif server_binary.exists():
+            logging.info("Using existing valkey-server binary")
+        else:
+            logging.info("valkey-server binary not found, building...")
+            builder.build()
+    else:
+        logging.info("Using pre-built Valkey instance.")
+    return builder
+
+
+def _cleanup_valkey(args, builder):
+    """Stop a managed server and clean up its checkout when no Valkey path was supplied."""
+    if not args.use_running_server:
+        if args.valkey_path:
+            builder.terminate_valkey()
+        else:
+            builder.terminate_and_clean_valkey()
+
+
+def _benchmark_path(args, valkey_dir, tls_mode) -> str:
+    """Locate the requested valkey-benchmark binary or build one and return its path."""
+    if args.valkey_benchmark_path:
+        benchmark_path = str(args.valkey_benchmark_path)
+        logging.info(f"Using custom valkey-benchmark: {benchmark_path}")
+    elif args.valkey_path:
+        benchmark_path = str(valkey_dir / "src" / "valkey-benchmark")
+        logging.info(f"Using valkey-benchmark from valkey-path: {benchmark_path}")
+    else:
+        logging.info("Building latest valkey-benchmark...")
+        benchmark_builder = BenchmarkBuilder(tls_enabled=tls_mode)
+        benchmark_path = benchmark_builder.build_benchmark()
+        logging.info(f"Built valkey-benchmark: {benchmark_path}")
+    return benchmark_path
+
+
 def run_benchmark_matrix(
     *,
     commit_id: str,
@@ -912,25 +1002,9 @@ def run_benchmark_matrix(
         Path(args.valkey_path) if args.valkey_path else Path(f"../valkey_{commit_id}")
     )
 
-    builder = ServerBuilder(
-        commit_id=commit_id,
-        tls_mode=cfg["tls_mode"],
-        valkey_path=str(valkey_dir),
-        build_args=cfg.get("build_args", []),
+    builder = _prepare_valkey(
+        args, commit_id, valkey_dir, cfg["tls_mode"], cfg.get("build_args", [])
     )
-    if not args.use_running_server:
-        server_binary = valkey_dir / "src" / "valkey-server"
-        if args.valkey_path and commit_id != "HEAD":
-            # Shared directory with explicit commit: checkout, and rebuild
-            # unless the last build there was of the same commit and options
-            builder.build()
-        elif server_binary.exists():
-            logging.info("Using existing valkey-server binary")
-        else:
-            logging.info("valkey-server binary not found, building...")
-            builder.build()
-    else:
-        logging.info("Using pre-built Valkey instance.")
 
     logging.info(
         f"Commit {commit_id[:10]} | TLS={'on' if cfg['tls_mode'] else 'off'} | Cluster={'on' if cfg['cluster_mode'] else 'off'}"
@@ -953,12 +1027,7 @@ def run_benchmark_matrix(
             module_commit_timestamp,
         )
 
-    # Cleanup
-    if not args.use_running_server:
-        if args.valkey_path:
-            builder.terminate_valkey()
-        else:
-            builder.terminate_and_clean_valkey()
+    _cleanup_valkey(args, builder)
 
 
 def _resolve_io_threads_list(cfg: dict) -> list:
@@ -1082,17 +1151,7 @@ def _execute_benchmark_run(
 
     # Run benchmark client
     if args.mode in ("client", "both"):
-        if args.valkey_benchmark_path:
-            benchmark_path = str(args.valkey_benchmark_path)
-            logging.info(f"Using custom valkey-benchmark: {benchmark_path}")
-        elif args.valkey_path:
-            benchmark_path = str(valkey_dir / "src" / "valkey-benchmark")
-            logging.info(f"Using valkey-benchmark from valkey-path: {benchmark_path}")
-        else:
-            logging.info("Building latest valkey-benchmark...")
-            benchmark_builder = BenchmarkBuilder(tls_enabled=cfg["tls_mode"])
-            benchmark_path = benchmark_builder.build_benchmark()
-            logging.info(f"Built valkey-benchmark: {benchmark_path}")
+        benchmark_path = _benchmark_path(args, valkey_dir, cfg["tls_mode"])
 
         runner = ClientRunner(
             commit_id=commit_id,
@@ -1160,9 +1219,244 @@ def get_module_binary_path(args: argparse.Namespace, config: dict) -> Optional[s
 
 
 # ---------- Entry point ------------------------------------------------------
+def _run_v2(args) -> int:
+    """Validate the selection, run its configs for each commit and return the exit status."""
+    import os
+
+    from metrics_sampler import is_local_address
+    from scenarios import lib
+
+    try:
+        if args.mode != "both":
+            raise ValueError(
+                f"--mode {args.mode} does not run under --v2, "
+                "a --v2 run starts its own server"
+            )
+        if args.use_running_server:
+            raise ValueError(
+                "--use-running-server does not run under --v2, "
+                "a --v2 run starts its own server"
+            )
+        if not is_local_address(args.target_ip):
+            raise ValueError(
+                f"--target-ip {args.target_ip} is not an address of this host, "
+                "a --v2 run starts its own server"
+            )
+        if args.runs < 1:
+            raise ValueError("--runs must be a positive integer")
+        selection = lib.selected(args)
+        if not selection:
+            raise ValueError(
+                "--v2 runs what --scenarios selects, so it needs --scenarios"
+            )
+        configs = []
+        for s, n in lib.configs_of(selection):
+            cfg = lib.load(s, n)
+            _check_v2_config(f"{s}/{n}", cfg)
+            configs.append((lib.runner(s), cfg))
+        if not configs:
+            raise ValueError("--scenarios selected no configs")
+        path = args.valkey_benchmark_path
+        if path and not (Path(path).is_file() and os.access(path, os.X_OK)):
+            raise ValueError(
+                f"--valkey-benchmark-path {path} is not an executable file"
+            )
+        module_path = get_module_binary_path(args, {})
+    except (OSError, ValueError) as error:
+        print("ERROR:", " ".join(str(error).splitlines()), file=sys.stderr)
+        return 2
+
+    commits = args.commits.copy()
+    if args.baseline and args.baseline not in commits:
+        commits.append(args.baseline)
+    module_dir = f"{args.module}_tests" if args.module else None
+    log_dir = args.results_dir / (module_dir or commits[0])
+    log_dir.mkdir(parents=True, exist_ok=True)
+    init_logging(log_dir / "logs.txt", args.log_level)
+
+    # valkey-benchmark is one binary for the whole selection, so it is built with TLS when any config uses it.
+    benchmark_tls = any(cfg["tls_mode"] for _, cfg in configs)
+    built = {}
+    status = 0
+    for commit in commits:
+        results_dir = args.results_dir / (module_dir or commit)
+        results_dir.mkdir(parents=True, exist_ok=True)
+        valkey_dir = (args.valkey_path or Path(f"../valkey_{commit}")).resolve()
+        for scenario, cfg in configs:
+            run = (args, commit, results_dir, valkey_dir, module_path, benchmark_tls)
+            if not _run_v2_config(*run, built, scenario, cfg):
+                status = 1
+    return status
+
+
+def _check_v2_config(where, cfg) -> None:
+    """Refuse a config the run would not measure as its fields say."""
+    if cfg.get("port", 6379) != 6379:
+        raise ValueError(
+            f"{where}: port is {cfg['port']}, but the server benchmark.py starts listens on 6379, "
+            "so leave port out"
+        )
+
+
+def _v2_build(builder, built) -> None:
+    """Build the server for the builder's commit, TLS mode and build_args, so each config runs the build its
+    fields name. A config whose build is the one this run last made in that tree skips it, and the build
+    stamp skips a build that is already there."""
+    want = (builder.commit_id, builder.tls_mode, tuple(builder.build_args))
+    if built.get(builder.valkey_dir) == want:
+        return
+    builder.build()
+    built[builder.valkey_dir] = want
+
+
+def _v2_cleanup(args, builder, built) -> None:
+    """Remove the checkout this run cloned. The server it started is stopped by its launcher, so no other
+    server on the host is stopped."""
+    if args.valkey_path:
+        return
+    import shutil
+
+    built.pop(builder.valkey_dir, None)
+    if builder.valkey_dir.exists():
+        logging.info(f"Removing Valkey directory {builder.valkey_dir}")
+        shutil.rmtree(builder.valkey_dir)
+
+
+def _run_v2_config(
+    args,
+    commit,
+    results_dir,
+    valkey_dir,
+    module_path,
+    benchmark_tls,
+    built,
+    scenario,
+    cfg,
+):
+    """Run one config, write rows for each repetition and report whether all succeeded. A config that cannot
+    be built, started, stopped or cleaned up fails, and the next config still runs."""
+    stops = []
+    try:
+        success = _v2_config_runs(
+            args,
+            commit,
+            results_dir,
+            valkey_dir,
+            module_path,
+            benchmark_tls,
+            built,
+            scenario,
+            cfg,
+            stops,
+        )
+    finally:
+        for what, stop in reversed(stops):
+            try:
+                stop()
+            except Exception:
+                logging.exception("Config %s: could not %s", cfg["name"], what)
+                success = False
+    return success
+
+
+def _v2_config_runs(
+    args,
+    commit,
+    results_dir,
+    valkey_dir,
+    module_path,
+    benchmark_tls,
+    built,
+    scenario,
+    cfg,
+    stops,
+):
+    """Start one config and write its rows for each repetition, adding to ``stops`` what to undo after it.
+    A config that cannot be built or started writes a failed row for each repetition."""
+    from os.path import relpath
+    from scenarios import lib
+    from scenarios.context import Context
+
+    tls = cfg["tls_mode"]
+    module = dict(
+        module_commit=args.module_commit,
+        module_commit_timestamp=args.module_commit_timestamp,
+    )
+    try:
+        builder = ServerBuilder(
+            commit_id=commit,
+            tls_mode=tls,
+            valkey_path=str(valkey_dir),
+            build_args=cfg.get("build_args", []),
+        )
+        stops.append(("clean up", lambda: _v2_cleanup(args, builder, built)))
+        _v2_build(builder, built)
+        benchmark = _benchmark_path(args, valkey_dir, benchmark_tls)
+        server_ranges = calculate_server_cpu_ranges(cfg)
+        server_cpus = server_ranges[0] if server_ranges else cfg.get("server_cpu_range")
+        server_config = {"custom-server-configs": cfg.get("server_configs") or {}}
+        if server_ranges:
+            server_config["server_cpu_ranges"] = server_ranges
+        launcher = ServerLauncher(
+            results_dir=relpath(results_dir),
+            valkey_path=str(valkey_dir),
+            cores=server_cpus,
+            target_ip=args.target_ip,
+        )
+        # A launch that fails stops what it started before it raises.
+        launcher.launch(
+            cluster_mode=cfg["cluster_mode"],
+            tls_mode=tls,
+            io_threads=cfg.get("io_threads"),
+            module_path=module_path,
+            config=server_config,
+        )
+        stops.append(("stop the server", lambda: launcher.shutdown(tls)))
+        ctx = Context(
+            cfg,
+            host=args.target_ip,
+            valkey_dir=valkey_dir,
+            benchmark=benchmark,
+            results_dir=results_dir,
+            commit=commit,
+            repository=args.repository,
+            launcher=launcher,
+            server_cpus=server_cpus,
+            client_cpu_ranges=lib.client_cpu_ranges(scenario, cfg),
+            **module,
+        )
+    except Exception as error:
+        logging.exception("Config %s could not start", cfg["name"])
+        ctx = Context.unstarted(
+            cfg,
+            valkey_dir=valkey_dir,
+            results_dir=results_dir,
+            commit=commit,
+            repository=args.repository,
+            **module,
+        )
+        for number in range(1, args.runs + 1):
+            ctx.run = number
+            ctx.write(scenario.failed_rows(cfg, ctx, error))
+        return False
+    success = True
+    for number in range(1, args.runs + 1):
+        ctx.run = number
+        try:
+            rows = scenario.run(cfg, ctx)
+        except Exception as error:
+            logging.exception("Config %s, run %d failed", cfg["name"], number)
+            rows = scenario.failed_rows(cfg, ctx, error)
+            success = False
+        ctx.write(rows)
+    return success
+
+
 def main() -> None:
     """Entry point for the benchmark CLI."""
     args = parse_args()
+    if getattr(args, "v2", False):
+        sys.exit(_run_v2(args))
 
     if args.use_running_server and not args.valkey_path:
         print(

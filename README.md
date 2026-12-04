@@ -74,6 +74,10 @@ valkey-perf-benchmark/
 │   │   └── sync-dashboards.yml       # Sync Grafana dashboards to the deployment
 │   └── workflow-templates/
 │       └── pr-benchmark-template.yml # Reusable PR-triggered benchmark template
+├── scenarios/                # A benchmark as a runner and its configs: scenarios/<scenario>/run.py
+│   ├── lib.py                           # Loads and checks scenario configs and sets
+│   ├── commands/                        # One valkey-benchmark test per config (a SET cell and a GET cell and their set)
+│   └── read-write/                      # Writes and reads over one keyspace, in turn or mixed (two sampler-smoke cells and their set, six tiering cells and their set, a hash cell)
 ├── configs/                  # Benchmark configuration files
 │   ├── benchmark-configs.json           # Standard core benchmark configs
 │   ├── benchmark-config-arm.json        # Core configs tuned for arm hosts
@@ -145,6 +149,16 @@ python benchmark.py --mode client --target-ip 192.168.1.100
 # Use a specific configuration file
 python benchmark.py --config ./configs/my-custom-config.json
 
+# The new interface, --v2: run a scenario config, or several in the order given
+python benchmark.py --v2 --scenarios commands/set
+python benchmark.py --v2 --scenarios commands/get,read-write/tiering-4m-zipf-80-20
+
+# Run a set of a scenario's configs, every config of a scenario, or several
+python benchmark.py --v2 --scenarios read-write/tiering
+python benchmark.py --v2 --scenarios read-write
+python benchmark.py --v2 --scenarios read-write/sampler-smoke,read-write/tiering
+python benchmark.py --v2 --scenarios commands/basic
+
 # Benchmark specific commit(s) or ref(s)
 python benchmark.py --commits 1a2b3c4d
 
@@ -164,6 +178,83 @@ python benchmark.py --valkey-path /path/to/valkey --use-running-server
 `--mode` accepts `both` (default — run server and client on the same host) or
 `client` (run only the client against an existing server). There is no separate
 server-only mode.
+
+### Scenario configs (`--v2`)
+
+Each config describes one benchmark cell. For each commit, `benchmark.py --v2`
+builds Valkey with the config's TLS mode and `build_args` (the build stamp skips
+a build that is already there), sets up CPU pinning, starts the server with the
+config's `server_configs`, and calls the scenario's `run(cfg, ctx)` once per
+`--runs`. The scenario's `run.py` runs the config top to bottom. Each run starts
+fresh. A server started by `benchmark.py --v2` listens on port 6379, just as it
+does without `--v2`, so a config with another `port` is refused. It restarts
+before each run and is flushed once it answers. After each config only that
+server is stopped. A `--v2` run starts its own server, so `--mode client`
+and `--use-running-server` are refused, and `--target-ip` must be an address
+of this host.
+
+Select configs with `--scenarios`. A scenario name runs all its configs in name
+order. `<scenario>/<config>` runs one config. `<scenario>/<set>` runs the
+configs named by a set in their listed order. Separate selections with commas.
+For example, `--scenarios commands/basic,read-write/sampler-smoke` runs both
+sets in order. The legacy flags `--groups`, `--config`, and
+`--cluster-mode-filter` are unavailable under `--v2`, and `--mode` takes only
+`both`, the default.
+
+| Scenario | Required fields | Optional fields |
+| --- | --- | --- |
+| `commands` | `command`, `data_size`, `keyspace`, `pipeline`, `clients`, `cluster_mode`, `tls_mode`, `warmup`, and exactly one of `requests` or `duration` | `io_threads`, `benchmark_threads`, `server_cpu_range`, `client_cpu_range`, `server_configs` |
+| `read-write` | `clients`, `read_pct` | `datatype`, `items_per_key`, `keyspace`, `item_size`, `pipeline`, `duration`, `access_pattern`, `keysize`, `ttl`, `populate_clients`, `populate_retries`, `test_name`, `port`, `cluster_mode`, `tls_mode`, `build_args`, `io_threads`, `cpu_allocation`, `server_configs`, `per_second_sampling` |
+
+`commands` runs one predefined valkey-benchmark test. For a read it first
+populates sequentially with the corresponding write command, using the same seed.
+`MGET` and `MSET` span slots and require `cluster_mode` false. A config takes the
+supported commands below that have a valkey-benchmark `-t` test, so not
+`SISMEMBER`, `ZSCORE` or `ZRANGE`. `LRANGE` runs the `LRANGE_100` test. `warmup`
+is whole seconds.
+
+`read-write` defaults to strings, 10,000 keys, 64 bytes per item, pipeline 1,
+15 seconds, uniform access, TLS off and cluster mode off. With `read_pct` set
+to 0, a string write starts on an empty server. A compound write first loads
+`items_per_key` items into each key, the populated size. The measured command
+then changes one item of an existing key, except a stream write (`XADD`), which
+appends an entry, so streams grow during the run.
+A value of 100 populates the keyspace and runs reads. A value from 1 to 99
+populates and runs writes and reads concurrently.
+The percentage must split the clients into whole connections.
+
+Strings use SET and GET. Mixed runs can set `access_pattern` to
+`{"zipfian": 1.0}`, pad keys with `keysize`, and set expiry in seconds with
+`ttl`. String runs that populate can set `populate_clients` and `populate_retries`.
+For `hash`, `list`, `set`, `zset`, and `stream`, set `items_per_key`.
+A compound populate writes each key's items through `valkey-cli --pipe`,
+uses one stream per populate client (default 1, at most one per key), and
+checks replies and DBSIZE. Compound configs require standalone mode. A zipfian
+alpha must be a positive, finite number.
+
+`server_configs` accepts server settings such as `maxmemory`. Names are
+case-insensitive, so keys are lowercased and a name given twice is refused. Keys
+that set a cell field, such as `io-threads`, are refused with the field to use instead.
+Framework-managed keys such as `bind`, `save`, and `loadmodule` are also refused.
+Omit a field to use its default. Explicit null values are refused.
+
+A bad selection or config, `--mode client`, `--use-running-server`, a `--target-ip` that is not
+an address of this host, a run count below 1, a `--valkey-benchmark-path` that is not an executable file, a
+`cpu_allocation` whose server and client CPUs overlap, or a module path that
+fails validation prints one `ERROR:` line to stderr and exits 2. If a run fails,
+the scenario supplies a failed row for each expected side. If a config cannot be
+built or its server cannot start, it gets those failed rows for each of its runs.
+The remaining runs and configs continue and the command exits 1.
+
+Rows in `metrics.json` carry a `test_id`: the command (such as `GET`) for
+`commands` rows and `read-write` for read-write rows. They also carry the
+phase, the cell fields, the configured `server_configs`, and
+`--module-commit` and `--module-commit-timestamp` when given. Mixed runs have
+one row per side, with that side's `clients` and client CPUs and the cell's
+`total_clients`. Read-write runs that populate record the keys and memory
+added by the load. Enable
+`per_second_sampling` to append samples of the measured workload to
+`timeseries.jsonl`.
 
 ### Comparison Mode
 
@@ -393,8 +484,12 @@ When `warmup` is provided for read commands, the benchmark performs three stages
 Supported commands:
 
 ```
-"SET", "GET", "RPUSH", "LPUSH", "LPOP", "SADD", "SPOP", "HSET", "GET", "MGET", "LRANGE", "SPOP", "ZPOPMIN"
+"GET", "MGET", "LRANGE", "SISMEMBER", "ZSCORE", "ZRANGE", "SET", "MSET", "INCR", "LPUSH", "RPUSH", "LPOP", "RPOP", "SADD", "HSET", "ZADD", "XADD", "SPOP", "ZPOPMIN"
 ```
+
+A scenario config (`--v2 --scenarios`) that names any other command is
+refused when it loads, naming the command and the supported ones. A config file
+(`--config` without `--v2`, and the default run) is run as it is, so it skips the command with a warning.
 
 ### Scenario-based Configurations (`test_groups`)
 
@@ -580,6 +675,7 @@ See `dashboards/README.md` for complete deployment guide and architecture detail
 
 - `configs/benchmark-configs.json`: Standard benchmark configurations
 - `configs/benchmark-configs-cluster-tls.json`: Specialized configurations for cluster and TLS testing
+- `scenarios/commands/configs/`, `scenarios/read-write/configs/`: the same benchmarks as scenario configs (see Scenario configs)
 
 ## Development
 
@@ -624,11 +720,22 @@ python -m pytest tests/ -v -m "not slow"
 
 #### Integration Tests
 
-The integration tests (`tests/integration/`) validate benchmark workflows end-to-end using mock components — no Valkey server, database, or network required. See `tests/integration/README.md` for details.
+The integration tests cover benchmark workflows with mocks and with a local
+Valkey server. The real-server scenario test finds `valkey-server` on PATH or
+through `VALKEY_SERVER`, and looks for matching `valkey-benchmark` and
+`valkey-cli` binaries in the server's directory or `VALKEY_BIN_DIR`. It skips
+when the binaries are unavailable.
 
 ### Adding New Configurations
 
 Create new JSON configuration files in the `configs/` directory following the existing format. Each configuration object represents a benchmark scenario.
+
+For a scenario config, add `scenarios/<scenario>/configs/<config>.json`.
+The scenario's `run.py` declares its fields, checks them, and runs the workload.
+To run several configs in order, put their names in the `configs` array in
+`scenarios/<scenario>/sets/<set>.json`. Give the set its own name.
+`python -m scenarios.lib list` lists available configs and sets.
+`python -m scenarios.lib cells --scenarios <selection>` prints their cell fields.
 
 ### Adapting the Framework for a New Module
 
@@ -1206,6 +1313,14 @@ one thing each:
 
 Group 5 needs different server settings, so it is a second entry in the file.
 One call runs every group, and `--groups` or `--scenarios` runs a subset.
+
+The same benchmarks run as `read-write` scenario configs, `--v2 --scenarios read-write/tiering`,
+one config per cell in the file's order: `tiering-4m-zipf-80-20`, `tiering-4m-uniform-80-20`,
+`tiering-4m-zipf-50-50`, `tiering-4m-zipf-80-20-ttl` (groups 1 to 4), then
+`tiering-500b-zipf-80-20` and `tiering-5kb-zipf-80-20` (group 5). The tiering settings are in each
+config's `server_configs` and the key distribution in its `access_pattern` (`"uniform"` or
+`{"zipfian": <alpha>}`). Any `read-write` config may write `"uniform"`, the default, and the alpha is one
+number form, so `{"zipfian": 1}` and `{"zipfian": 1.0}` are the same cell.
 
 Requirements:
 

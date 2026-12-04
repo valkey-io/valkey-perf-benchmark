@@ -1,0 +1,11 @@
+{
+  "datatype": "hash",
+  "items_per_key": 10,
+  "keyspace": 100000,
+  "item_size": 64,
+  "duration": 30,
+  "pipeline": 1,
+  "clients": 50,
+  "read_pct": 80,
+  "populate_clients": 4
+}

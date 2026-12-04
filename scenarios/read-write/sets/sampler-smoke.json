@@ -1,0 +1,7 @@
+{
+  "description": "The per-second sampler smoke test: its SET cell, then its GET cell",
+  "configs": [
+    "sampler-smoke-set",
+    "sampler-smoke-get"
+  ]
+}

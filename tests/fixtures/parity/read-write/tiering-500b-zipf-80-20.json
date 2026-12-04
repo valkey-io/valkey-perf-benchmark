@@ -1,0 +1,68 @@
+{
+  "build_args": [
+    "BUILD_EXT_STORAGE=yes"
+  ],
+  "cluster_mode": false,
+  "cpu_allocation": {
+    "cores_per_client": 24,
+    "cores_per_server": 8
+  },
+  "custom-server-configs": {
+    "activedefrag": "yes",
+    "ext-storage-capacity": "10gb",
+    "ext-storage-enabled": "yes",
+    "ext-storage-engine": "flashcache",
+    "ext-storage-path": "/mnt/nvme/flashcache",
+    "maxmemory": "512mb"
+  },
+  "io-threads": 1,
+  "keyspacelen": [
+    2410744
+  ],
+  "per_second_sampling": true,
+  "port": 6379,
+  "test_groups": [
+    {
+      "description": "Zipfian 80/20 with 500 B and 5 KB values, one per scenario under a 512mb DRAM cap, keyspace sized so 10% of the values fit in memory",
+      "group": 5,
+      "scenarios": [
+        {
+          "benchmark_args": [
+            "--zipfian 1.0",
+            "--keysize 100"
+          ],
+          "data_size": 500,
+          "description": "500 B values over 2410744 keys, GET (160 clients) and SET (40 clients), zipfian alpha 1.0",
+          "duration": 60,
+          "id": "v500",
+          "keyspacelen": 2410744,
+          "pipeline": 1,
+          "populate_benchmark_args": [
+            "--keysize 100"
+          ],
+          "populate_clients": 50,
+          "populate_retries": 20,
+          "populate_with": "SET",
+          "reads": [
+            {
+              "clients": 160,
+              "id": "get",
+              "test": "GET"
+            }
+          ],
+          "restart_before": true,
+          "type": "mixed",
+          "writes": [
+            {
+              "clients": 40,
+              "id": "set",
+              "test": "SET"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "test_name": "tiering",
+  "tls_mode": false
+}

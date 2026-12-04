@@ -73,3 +73,66 @@ def minimal_client_runner(minimal_valid_config):
         valkey_path="/tmp/valkey",
         valkey_benchmark_path="src/valkey-benchmark",
     )
+
+
+@pytest.fixture
+def scenario_context(tmp_path, monkeypatch):
+    """A real argv builder and metrics processor with recorded server and client I/O."""
+    from contextlib import contextmanager
+    from unittest.mock import Mock
+    from scenarios import context, lib
+
+    monkeypatch.setattr(context, "resolve_ref", lambda ref, path: ref)
+    monkeypatch.setattr(context, "get_commit_timestamp", lambda sha, path: "timestamp")
+    monkeypatch.setattr(context, "collect_environment_metadata", lambda **kw: {})
+
+    def make(cfg):
+        # The client CPUs benchmark.py --v2 gives the config's scenario.
+        scenario = "read-write" if "read_pct" in cfg else "commands"
+        ctx = context.Context(
+            cfg,
+            host="127.0.0.1",
+            valkey_dir=tmp_path,
+            benchmark=tmp_path / "src" / "valkey-benchmark",
+            results_dir=tmp_path / "results",
+            commit="HEAD",
+            client_cpu_ranges=lib.client_cpu_ranges(lib.runner(scenario), cfg),
+        )
+        ctx.events = []
+        ctx.argvs = []
+        ctx.fresh = lambda: ctx.events.append("fresh")
+        ctx.dbsize = Mock(return_value=cfg["keyspace"])
+        ctx.keys_and_used_memory = Mock(
+            side_effect=[(0, 1000), (cfg["keyspace"], 3000)]
+        )
+
+        def record(argv, event):
+            ctx.argvs.append(argv)
+            ctx.events.append(event)
+            name = argv[argv.index("-t") + 1] if "-t" in argv else "custom"
+            return f"test,rps\n{name},1000\n"
+
+        def start(argv):
+            proc = Mock(returncode=0)
+            stdout = record(argv, "start")
+
+            def communicate():
+                ctx.events.append("wait")
+                return stdout, ""
+
+            proc.communicate.side_effect = communicate
+            proc.poll.return_value = 0
+            return proc
+
+        @contextmanager
+        def sample(row):
+            ctx.events.append("sample")
+            yield
+            ctx.events.append("stop")
+
+        ctx.start_benchmark = start
+        ctx.run_benchmark = lambda argv: record(argv, "run")
+        ctx.sampling = sample
+        return ctx
+
+    return make

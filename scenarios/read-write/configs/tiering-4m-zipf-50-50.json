@@ -1,0 +1,35 @@
+{
+  "test_name": "tiering",
+  "port": 6379,
+  "cluster_mode": false,
+  "tls_mode": false,
+  "build_args": [
+    "BUILD_EXT_STORAGE=yes"
+  ],
+  "io_threads": 1,
+  "cpu_allocation": {
+    "cores_per_server": 8,
+    "cores_per_client": 24
+  },
+  "server_configs": {
+    "maxmemory": "1gb",
+    "activedefrag": "yes",
+    "ext-storage-enabled": "yes",
+    "ext-storage-engine": "flashcache",
+    "ext-storage-path": "/mnt/nvme/flashcache",
+    "ext-storage-capacity": "8gb"
+  },
+  "per_second_sampling": true,
+  "keyspace": 4000000,
+  "item_size": 512,
+  "duration": 60,
+  "pipeline": 1,
+  "clients": 200,
+  "read_pct": 50,
+  "access_pattern": {
+    "zipfian": 1.0
+  },
+  "keysize": 100,
+  "populate_clients": 50,
+  "populate_retries": 20
+}

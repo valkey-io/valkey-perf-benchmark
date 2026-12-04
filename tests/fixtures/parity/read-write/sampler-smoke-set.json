@@ -1,0 +1,26 @@
+{
+  "cluster_mode": false,
+  "per_second_sampling": true,
+  "port": 6379,
+  "test_groups": [
+    {
+      "description": "Short SET then GET workload",
+      "group": 1,
+      "scenarios": [
+        {
+          "clients": 4,
+          "data_size": 64,
+          "description": "SET with 64 byte values over 10k keys",
+          "duration": 15,
+          "id": "a",
+          "keyspacelen": 10000,
+          "pipeline": 1,
+          "test": "SET",
+          "type": "write"
+        }
+      ]
+    }
+  ],
+  "test_name": "Per-Second Sampler Smoke Test",
+  "tls_mode": false
+}

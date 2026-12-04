@@ -1,0 +1,12 @@
+{
+  "duration": 120,
+  "keyspace": 10000000,
+  "data_size": 16,
+  "pipeline": 10,
+  "clients": 50,
+  "command": "SET",
+  "cluster_mode": false,
+  "tls_mode": false,
+  "warmup": 10,
+  "benchmark_threads": 2
+}
