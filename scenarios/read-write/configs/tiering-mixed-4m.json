@@ -1,0 +1,86 @@
+{
+  "description": "Mixed read/write over 4M keys of 512 B under a 1gb DRAM cap with FlashCache 8gb: Zipfian 80/20, uniform 80/20, Zipfian 50/50, and Zipfian 80/20 with expiring writes",
+  "test_name": "tiering",
+  "port": 6379,
+  "cluster_mode": false,
+  "tls_mode": false,
+  "build_args": [
+    "BUILD_EXT_STORAGE=yes"
+  ],
+  "io_threads": 1,
+  "cpu_allocation": {
+    "cores_per_server": 8,
+    "cores_per_client": 24
+  },
+  "server_configs": {
+    "maxmemory": "1gb",
+    "activedefrag": "yes",
+    "ext-storage-enabled": "yes",
+    "ext-storage-engine": "flashcache",
+    "ext-storage-path": "/mnt/nvme/flashcache",
+    "ext-storage-capacity": "8gb"
+  },
+  "per_second_sampling": true,
+  "keyspace": 4000000,
+  "item_size": 512,
+  "duration": 60,
+  "pipeline": 1,
+  "mix": {
+    "writes": 40,
+    "reads": 160
+  },
+  "zipfian": 1.0,
+  "keysize": 100,
+  "restart_before": true,
+  "populate_clients": 50,
+  "populate_retries": 20,
+  "groups": [
+    {
+      "group": 1,
+      "description": "Zipfian 80/20 mixed read/write over 4M keys under a 1gb DRAM cap with FlashCache tiering",
+      "cells": [
+        {
+          "id": "zipf80",
+          "description": "Concurrent GET (160 clients) and SET (40 clients), zipfian alpha 1.0"
+        }
+      ]
+    },
+    {
+      "group": 2,
+      "description": "Uniform 80/20 mixed read/write over 4M keys under a 1gb DRAM cap with FlashCache tiering",
+      "cells": [
+        {
+          "id": "unif80",
+          "description": "Concurrent GET (160 clients) and SET (40 clients), every key equally likely",
+          "zipfian": null
+        }
+      ]
+    },
+    {
+      "group": 3,
+      "description": "Zipfian 50/50 mixed read/write over 4M keys under a 1gb DRAM cap with FlashCache tiering",
+      "cells": [
+        {
+          "id": "bal50",
+          "description": "Concurrent GET (100 clients) and SET (100 clients), zipfian alpha 1.0",
+          "mix": {
+            "writes": 100,
+            "reads": 100
+          }
+        }
+      ]
+    },
+    {
+      "group": 4,
+      "description": "Zipfian 80/20 over 4M keys that expire 120 seconds after each write, under a 1gb DRAM cap with FlashCache tiering",
+      "cells": [
+        {
+          "id": "zipfttl",
+          "description": "Concurrent GET (160 clients) and SET with EX 120 (40 clients), zipfian alpha 1.0, 180 seconds so keys expire during the run",
+          "ttl": 120,
+          "duration": 180
+        }
+      ]
+    }
+  ]
+}

@@ -15,6 +15,9 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any, Dict, List, Set
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scenarios import lib as scenario_lib  # noqa: E402
+
 SOURCE_KEYS = ("valkey_info", "latency_histogram", "process_cpu", "disk")
 
 
@@ -24,9 +27,9 @@ def fail(message: str) -> None:
     sys.exit(1)
 
 
-def expected_scenario_ids(config_path: Path) -> Set[str]:
-    """Return the scenario ids declared by the benchmark config."""
-    config = json.loads(Path(config_path).read_text())
+def expected_scenario_ids(config_path) -> Set[str]:
+    """Return the scenario ids declared by the benchmark config (scenario_lib.run_configs)."""
+    config = scenario_lib.run_configs(str(config_path))
     return {
         scenario["id"]
         for entry in config
@@ -71,7 +74,10 @@ def main() -> None:
     """Parse arguments and verify every sampled time series."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("results_dir", type=Path)
-    parser.add_argument("config", type=Path, help="Benchmark config of the run")
+    parser.add_argument(
+        "config",
+        help="Benchmark config of the run: <scenario>/<config> or a .json file",
+    )
     args = parser.parse_args()
 
     expected = expected_scenario_ids(args.config)

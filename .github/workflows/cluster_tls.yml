@@ -32,7 +32,7 @@ jobs:
 
     - name: Run benchmark on TLS enabled clusters
       run: |
-        python benchmark.py --config configs/benchmark-configs-cluster-tls.json
+        python benchmark.py --config commands/cluster-tls
 
     - name: Upload benchmark results
       uses: actions/upload-artifact@v4

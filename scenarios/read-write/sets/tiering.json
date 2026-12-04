@@ -1,0 +1,7 @@
+{
+  "description": "The data tiering nightly: both configs, in order",
+  "configs": [
+    "tiering-mixed-4m",
+    "tiering-value-sizes"
+  ]
+}

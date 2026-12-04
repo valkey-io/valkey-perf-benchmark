@@ -3,14 +3,14 @@ name: Valkey Search Benchmark
 on:
   workflow_dispatch:
     inputs:
-      config_json:
-        description: "Benchmark config file to use"
+      config:
+        description: "search scenario config to run"
         required: true
-        default: "fts-benchmarks-shortened-arm.json"
+        default: "fts-shortened-arm"
         type: choice
         options:
-          - "fts-benchmarks-shortened-arm.json"
-          - "fts-benchmarks-arm.json"
+          - "fts-shortened-arm"
+          - "fts-arm"
       max_module_commits:
         description: "Max module commits to benchmark (default 1)"
         required: false
@@ -93,7 +93,7 @@ jobs:
       PERF_BENCHMARK_BRANCH: "main"
       PERF_BENCHMARK_DIR: "valkey-perf-benchmark"
       PERF_BENCHMARK_PATH: "${{ github.workspace }}/valkey-perf-benchmark"
-      CONFIG_FILE: "${{ github.workspace }}/valkey-perf-benchmark/configs/${{ inputs.config_json || 'fts-benchmarks-shortened-arm.json' }}"
+      CONFIG_FILE: "search/${{ inputs.config || 'fts-shortened-arm' }}"
       # Run parameters
       MAX_MODULE_COMMITS: ${{ inputs.max_module_commits || '1' }}
       NUM_RUNS: ${{ inputs.num_runs || '3' }}

@@ -1,0 +1,8 @@
+{
+  "description": "Short SET then GET workload",
+  "test_name": "Per-Second Sampler Smoke Test",
+  "port": 6379,
+  "cluster_mode": false,
+  "tls_mode": false,
+  "per_second_sampling": true
+}

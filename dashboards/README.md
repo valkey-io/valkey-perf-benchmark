@@ -134,7 +134,7 @@ the latest 60 commits whose `test_type` matches the selected config.
 `.github/workflows/tiering_benchmark.yml` benchmarks the commits of
 `dubey02/valkey-data-tiering` branch `data-tiering-unstable` that are not on
 upstream `valkey-io/valkey` `unstable`, following merges only through their
-first parent, so an upstream sync is benchmarked once as its merge commit. It runs `configs/tiering.json` daily at
+first parent, so an upstream sync is benchmarked once as its merge commit. It runs `read-write/@tiering` daily at
 06:00 UTC and on manual dispatch, on the self-hosted runner labeled
 `data-tiering-benchmark-arm`. The server and clients run on that runner, and
 the clients connect to `127.0.0.1`.
@@ -148,7 +148,7 @@ Manual dispatch inputs:
 | `num_runs` | 1 | Runs per scenario |
 | `groups` | empty | Test groups, e.g. `1,2`. Empty runs all groups |
 | `engine` | `flashcache` | `flashcache`, `mock` or `none` |
-| `custom_config` | empty | Config JSON to run instead of `configs/tiering.json`, exactly as entered |
+| `custom_config` | empty | Config JSON to run instead of `read-write/@tiering`, exactly as entered |
 | `config_name` | empty | Name to save `custom_config` results under. Required with `custom_config` |
 | `timeout_minutes` | 720 | Job timeout |
 
@@ -157,7 +157,7 @@ Each run is saved under a config name, which the workflow passes as
 
 | Run | Config name | Server settings |
 |-----|-------------|-----------------|
-| `engine: flashcache` | `tiering` | `configs/tiering.json` as is |
+| `engine: flashcache` | `tiering` | `read-write/@tiering` as is |
 | `engine: mock` | `tiering-mock` | `ext-storage-engine mock` and `maxmemory-policy allkeys-lru`, no storage file |
 | `engine: none` | `tiering-off` | No `ext-storage-*` settings and no `maxmemory` or `maxmemory-policy`, so all data stays in memory |
 | `custom_config` | `config_name` | The entered config. `engine` is not applied to it |

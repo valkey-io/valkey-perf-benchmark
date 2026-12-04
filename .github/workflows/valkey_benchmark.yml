@@ -107,7 +107,7 @@ jobs:
               --region ${{ secrets.AWS_REGION }} \
               --username ${{ secrets.RDS_USERNAME }})
 
-            CONFIG_FILE="./configs/benchmark-config-arm.json"
+            CONFIG_FILE="commands/arm"
             commits=$(python utils/postgres_track_commits.py determine \
               --host ${{ secrets.POSTGRESQL_ENDPOINT }} \
               --port 5432 \
@@ -134,7 +134,7 @@ jobs:
             --region ${{ secrets.AWS_REGION }} \
             --username ${{ secrets.RDS_USERNAME }})
           COMMIT_IDS="${{ steps.determine_commits.outputs.commit_ids }}"
-          CONFIG_FILE="./configs/benchmark-config-arm.json"
+          CONFIG_FILE="commands/arm"
           python utils/postgres_track_commits.py mark \
             --host ${{ secrets.POSTGRESQL_ENDPOINT }} \
             --port 5432 \
@@ -179,7 +179,7 @@ jobs:
           echo "===== BENCHMARKING ${{ steps.determine_commits.outputs.commit_ids }} ====="
           python ./benchmark.py \
             --commits ${{ steps.determine_commits.outputs.commit_ids }} \
-            --config ./configs/benchmark-config-arm.json \
+            --config commands/arm \
             --valkey-benchmark-path "$VALKEY_BENCHMARK_PATH" \
             --target-ip ${{ secrets.EC2_ARM64_IP }} \
             --results-dir "results" \
@@ -233,7 +233,7 @@ jobs:
             --region ${{ secrets.AWS_REGION }} \
             --username ${{ secrets.RDS_USERNAME }})
           COMMIT_IDS="${{ steps.determine_commits.outputs.commit_ids }}"
-          CONFIG_FILE="./configs/benchmark-config-arm.json"
+          CONFIG_FILE="commands/arm"
           python utils/postgres_track_commits.py mark \
             --host ${{ secrets.POSTGRESQL_ENDPOINT }} \
             --port 5432 \

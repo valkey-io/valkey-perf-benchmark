@@ -118,7 +118,7 @@ jobs:
       # - name: Setup datasets
       #   if: startsWith(github.repository, 'valkey-io/valkey-')
       #   working-directory: valkey-perf-benchmark
-      #   run: python scripts/setup_datasets.py --config configs/MODULE-benchmarks.json
+      #   run: python scripts/setup_datasets.py --config search/CONFIG
       
       - name: Run PR benchmarks (Core)
         if: github.repository == 'valkey-io/valkey'
@@ -126,7 +126,7 @@ jobs:
         run: |
           python benchmark.py \
             --valkey-path ../pr \
-            --config configs/benchmark-configs.json \
+            --config commands/default \
             --mode both \
             --results-dir results/pr
       
@@ -136,7 +136,7 @@ jobs:
         run: |
           python benchmark.py \
             --valkey-path ../baseline \
-            --config configs/benchmark-configs.json \
+            --config commands/default \
             --mode both \
             --results-dir results/baseline
       
@@ -149,7 +149,7 @@ jobs:
             --module MODULE_NAME \
             --module-path ../pr/.build-release/libmodule.so \
             --valkey-path ../valkey \
-            --config configs/MODULE-benchmarks.json \
+            --config search/CONFIG \
             --mode both \
             --results-dir results/pr
       
@@ -161,7 +161,7 @@ jobs:
             --module MODULE_NAME \
             --module-path ../baseline/.build-release/libmodule.so \
             --valkey-path ../valkey \
-            --config configs/MODULE-benchmarks.json \
+            --config search/CONFIG \
             --mode both \
             --results-dir results/baseline
       

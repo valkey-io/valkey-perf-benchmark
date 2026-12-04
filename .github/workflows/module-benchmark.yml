@@ -112,7 +112,7 @@ jobs:
         working-directory: valkey-perf-benchmark
         run: |
           echo "Running module framework test..."
-          echo "Config: configs/module-test-arm.json"
+          echo "Config: search/module-smoke-arm"
           echo "GitHub runner cores: $(nproc)"
           
           python benchmark.py \
@@ -120,7 +120,7 @@ jobs:
             --valkey-path ../valkey \
             --valkey-benchmark-path ../valkey_ram/src/valkey-benchmark \
             --module-path ../valkey-search/.build-release/libsearch.so \
-            --config configs/module-test-arm.json \
+            --config search/module-smoke-arm \
             --mode both \
             --results-dir results
           

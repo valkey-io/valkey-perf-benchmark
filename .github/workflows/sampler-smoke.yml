@@ -35,13 +35,13 @@ jobs:
       - name: Run sampler smoke benchmark
         run: |
           python benchmark.py \
-            --config configs/sampler-smoke.json \
+            --config read-write/sampler-smoke \
             --commits HEAD \
             --results-dir results
 
       - name: Verify sampled time series
         run: |
-          python scripts/verify_sampler_output.py results configs/sampler-smoke.json
+          python scripts/verify_sampler_output.py results read-write/sampler-smoke
 
       - name: Upload results
         if: always()
