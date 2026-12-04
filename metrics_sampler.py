@@ -29,8 +29,10 @@ from utils.cpu_utils import parse_core_range
 
 TICK_FIELDS = ("sample_time", "elapsed_sec")
 
-# Bounds every server read, so a tick can never hang and stop() can join.
-SOCKET_TIMEOUT_SEC = 2
+# Bounds every server read, so a tick can never hang and stop() can join. INFO waits its turn behind every
+# client, so under 50 clients of a slow command (SUNIONSTORE on two 100k-member sets takes about 35 ms) its
+# reply can take a few seconds; a shorter bound loses every reading of the window.
+SOCKET_TIMEOUT_SEC = 10
 
 
 def create_client(host: str, port: int, tls_kwargs: Dict[str, Any]) -> valkey.Valkey:
@@ -55,6 +57,88 @@ def append_jsonl(path: Path, rows: List[Dict[str, Any]]) -> None:
     with path.open("a", encoding="utf-8") as f:
         for row in rows:
             f.write(json.dumps(row, separators=(",", ":")) + "\n")
+
+
+# Commands the sampler sends itself; they are left out of server_ops_s.
+SAMPLER_COMMANDS = ("info", "latency|histogram")
+
+
+def _command_calls(info: Dict[str, str]) -> Dict[str, int]:
+    """Return calls per command from the cmdstat_* fields of an INFO reading."""
+    calls = {}
+    for key, value in info.items():
+        if not key.startswith("cmdstat_"):
+            continue
+        for part in value.split(","):
+            name, _, number = part.partition("=")
+            if name == "calls":
+                calls[key[len("cmdstat_") :]] = int(number)
+    return calls
+
+
+def summarize_window(rows: List[Dict[str, Any]], window: List[int]) -> Dict[str, Any]:
+    """Derive server-side throughput over ``[start, end]`` from sampled rows.
+
+    Uses the ``valkey_info`` readings taken at ``elapsed_sec`` start and end:
+    the change in each command's ``cmdstat_<cmd>`` calls divided by the change
+    in ``server_time_usec``, both read from the same INFO reply. The sampler's
+    own commands are excluded. ``window_complete`` is false when either edge
+    reading is missing or no tick came after the end, which means the client
+    stopped inside the window. Returns ``{}`` when no edge reading exists.
+
+    A slow command can delay a tick's INFO past its slot, so an edge reading
+    may be missing. The window then uses the first and last readings inside
+    it (``window_used_sec``), still divided by the server time between those
+    two replies, when they span at least 60% of the window and a later
+    reading shows the commands still running, so the client had not stopped.
+    """
+    start, end = window
+    readings = {
+        row["elapsed_sec"]: row["valkey_info"]
+        for row in rows
+        if isinstance(row.get("valkey_info"), dict)
+    }
+    last_tick = max((row["elapsed_sec"] for row in rows), default=-1)
+    used = None
+    if start not in readings or end not in readings:
+        inside = sorted(t for t in readings if start <= t <= end)
+        later = sorted(t for t in readings if t > end)
+        if len(inside) < 2 or not later:
+            return {"window_sec": [start, end], "window_complete": False}
+        a, b = inside[0], inside[-1]
+        span = (
+            int(readings[b]["server_time_usec"]) - int(readings[a]["server_time_usec"])
+        ) / 1e6
+        total = lambda t: sum(
+            n
+            for c, n in _command_calls(readings[t]).items()
+            if c not in SAMPLER_COMMANDS
+        )
+        if span < 0.6 * (end - start) or total(later[0]) <= total(b):
+            return {"window_sec": [start, end], "window_complete": False}
+        used = [a, b]
+        start, end, last_tick = a, b, later[0]
+    first, second = readings[start], readings[end]
+    seconds = (int(second["server_time_usec"]) - int(first["server_time_usec"])) / 1e6
+    if seconds <= 0:
+        return {"window_sec": [start, end], "window_complete": False}
+    before, after = _command_calls(first), _command_calls(second)
+    by_command = {
+        cmd: round((calls - before.get(cmd, 0)) / seconds, 2)
+        for cmd, calls in sorted(after.items())
+        if cmd not in SAMPLER_COMMANDS and calls > before.get(cmd, 0)
+    }
+    errors = int(second.get("total_error_replies", 0)) - int(
+        first.get("total_error_replies", 0)
+    )
+    return {
+        "server_ops_s": round(sum(by_command.values()), 2),
+        "server_ops_s_by_command": by_command,
+        "window_sec": list(window),
+        "window_complete": last_tick > end,
+        "window_error_replies": errors,
+        **({"window_used_sec": used} if used else {}),
+    }
 
 
 def _can_bind(family: int, address: str) -> bool:
