@@ -7,7 +7,6 @@ import logging
 import platform
 import re
 import shlex
-from itertools import product
 from pathlib import Path
 from typing import List, Optional
 import sys
@@ -21,16 +20,12 @@ from valkey_server import (
 )
 from valkey_benchmark import (
     ClientRunner,
-    ORIGIN_FIELD,
-    ORIGIN_SIMPLE,
-    READ_COMMANDS,
-    READ_POPULATE_MAP,
     WRITE_COMMANDS,
 )
 from benchmark_build import BenchmarkBuilder
 import preload
 from samplers import SOURCES
-from set_matrix import compile_set_matrix
+from scenarios import lib as scenario_lib
 from utils.cpu_utils import (
     parse_core_range,
     calculate_server_cpu_ranges,
@@ -40,7 +35,7 @@ from utils.cpu_utils import (
 
 # ---------- Constants --------------------------------------------------------
 DEFAULT_RESULTS_ROOT = Path("results")
-DEFAULT_CONFIG_FILE = "./configs/benchmark-configs.json"
+DEFAULT_CONFIG = "commands/default"
 REQUIRED_KEYS = [
     "keyspacelen",
     "data_sizes",
@@ -184,9 +179,9 @@ def parse_args() -> argparse.Namespace:
         "--config",
         default=None,
         help=(
-            "Path to benchmark-configs.json. Each entry is an explicit benchmark "
-            "configuration and combinations are not generated automatically."
-            "Defaults to './configs/benchmark-configs.json' if not provided."
+            "A scenario config, <scenario>/<config> or <scenario>/@<set> "
+            "(scenarios/<scenario>/configs/<config>.json), or the path of a JSON "
+            f"file of run configs. Defaults to '{DEFAULT_CONFIG}'."
         ),
     )
     parser.add_argument(
@@ -410,51 +405,8 @@ def _validate_per_second_sampling(value) -> None:
 
 
 def compile_simple_config(cfg: dict) -> None:
-    """Compile the basic 'commands' format into generated test_groups.
-
-    Each parameter combination becomes a single-scenario group, preserving
-    consecutive run ordering. The origin marker preserves the basic metrics
-    schema and shared seed. Cluster-specific filtering happens later, after
-    cluster mode has been scalarized.
-    """
-    requests_list = (
-        cfg["requests"] if cfg.get("requests") is not None else [None]
-    )  # duration mode has no requests
-
-    groups = []
-    for requests, keyspacelen, data_size, pipeline, clients, command in product(
-        requests_list,
-        cfg["keyspacelen"],
-        cfg["data_sizes"],
-        cfg["pipelines"],
-        cfg["clients"],
-        cfg["commands"],
-    ):
-        if command not in READ_COMMANDS + WRITE_COMMANDS:
-            logging.warning(f"Unsupported command: {command}, skipping.")
-            continue
-
-        scenario = {
-            ORIGIN_FIELD: ORIGIN_SIMPLE,
-            "id": command,
-            "test": command,
-            "data_size": data_size,
-            "pipeline": pipeline,
-            "clients": clients,
-            "keyspacelen": keyspacelen,
-            "warmup_inline": cfg["warmup"],
-            "restart_before": True,
-        }
-        if cfg.get("duration") is not None:
-            scenario["duration"] = cfg["duration"]
-        else:
-            scenario["requests"] = requests
-        if command in READ_COMMANDS:
-            scenario["populate_with"] = READ_POPULATE_MAP[command]
-
-        groups.append({"group": len(groups) + 1, "scenarios": [scenario]})
-
-    cfg["test_groups"] = groups
+    """Compile the basic 'commands' format into test_groups, as the commands scenario does."""
+    cfg["test_groups"] = scenario_lib.runner("commands").vpb_groups(cfg)
 
 
 def validate_config(cfg: dict) -> None:
@@ -469,7 +421,9 @@ def validate_config(cfg: dict) -> None:
                 "'set_matrix' generates test_groups, so it cannot be combined "
                 "with 'test_groups' or 'commands'"
             )
-        cfg["test_groups"] = compile_set_matrix(cfg["set_matrix"])
+        cfg["test_groups"] = scenario_lib.runner("set-commands").compile_set_matrix(
+            cfg["set_matrix"]
+        )
 
     has_commands = "commands" in cfg
     has_test_groups = "test_groups" in cfg
@@ -579,10 +533,9 @@ def validate_config(cfg: dict) -> None:
         compile_simple_config(cfg)
 
 
-def load_configs(path: str) -> List[dict]:
-    """Load benchmark configurations from a JSON file."""
-    with open(path, "r") as fp:
-        configs = json.load(fp)
+def load_configs(spec: str) -> List[dict]:
+    """The validated run configs of a --config value (scenario_lib.run_configs)."""
+    configs = scenario_lib.run_configs(spec)
     for c in configs:
         validate_config(c)
     return configs
@@ -1178,9 +1131,9 @@ def main() -> None:
 
     # Load and validate configs
     if args.config is None:
-        args.config = DEFAULT_CONFIG_FILE
+        args.config = DEFAULT_CONFIG
         print(
-            f"WARNING: --config not specified, using default: '{DEFAULT_CONFIG_FILE}'",
+            f"WARNING: --config not specified, using default: '{DEFAULT_CONFIG}'",
             file=sys.stderr,
         )
 
@@ -1263,7 +1216,9 @@ def main() -> None:
                 cfg=cfg,
                 args=args,
                 module_path=module_path,
-                config_name=Path(args.config).name if args.module else None,
+                config_name=(
+                    scenario_lib.results_name(args.config) if args.module else None
+                ),
                 module_commit=args.module_commit,
                 module_commit_timestamp=args.module_commit_timestamp,
             )

@@ -1,10 +1,9 @@
-"""Compile a ``set_matrix`` config block into ordinary ``test_groups``.
+"""set-commands: set commands over set shapes and TTL mixes.
 
-The block names set shapes (size, encoding, member size, number of sets), TTL
-mixes and command templates. Every shape x TTL mix becomes one test group, and
-every command x pipeline in it one scenario with its own ``preload``, so the
-runner, the filters (``--groups``, ``--scenarios``) and the result rows work
-exactly as for a hand-written config.
+A config names set shapes (size, encoding, member size, number of sets), TTL mixes and command templates. Every
+shape x TTL mix is one test group, and every command x pipeline in it one scenario with its own ``preload``, so
+the runner, the filters (``--groups``, ``--scenarios``) and the result rows work as for any scenario. ``run_shapes``,
+``run_ttl_mixes`` and ``run_commands`` keep some of them (``--overrides '{"run_commands": [...]}'``).
 
 Placeholders in a command template:
 
@@ -117,21 +116,6 @@ MATRIX_KEYS = {
     "run_ttl_mixes",
     "run_commands",
 }
-
-
-def deep_merge(base: Any, override: Any) -> Any:
-    """Return base with override merged in. Dicts merge, null deletes a key."""
-    if not isinstance(base, dict) or not isinstance(override, dict):
-        return copy.deepcopy(override)
-    merged = copy.deepcopy(base)
-    for key, value in override.items():
-        if value is None:
-            merged.pop(key, None)
-        elif key in merged:
-            merged[key] = deep_merge(merged[key], value)
-        else:
-            merged[key] = copy.deepcopy(value)
-    return merged
 
 
 def _member_prefix(shape: Dict[str, Any], role: str) -> str:
@@ -481,3 +465,40 @@ def compile_set_matrix(matrix: Dict[str, Any], now: int = None) -> List[dict]:
     if not groups:
         raise ValueError("set_matrix selects no scenarios")
     return groups
+
+
+# The fields of a set command matrix; the config's other fields are run-level.
+DEFAULTS: Dict[str, Any] = {}
+RUN_FIELDS = (
+    "test_name",
+    "per_second_sampling",
+    "server",
+    "port",
+    "cluster_mode",
+    "tls_mode",
+)
+FIELDS = MATRIX_KEYS | set(RUN_FIELDS)
+
+
+def check(cfg: Dict[str, Any], where: str) -> None:
+    for section in ("shapes", "ttl_mixes", "commands"):
+        if not isinstance(cfg.get(section), dict) or not cfg[section]:
+            raise ValueError(f"{where}: {section} must be a non-empty object")
+
+
+def matrix_block(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: copy.deepcopy(cfg[k]) for k in cfg if k in MATRIX_KEYS}
+
+
+def vpb_settings(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """The run config: the set_matrix block, which benchmark.py compiles into test groups, and run-level fields."""
+    out = {"set_matrix": matrix_block(cfg)}
+    for k in ("test_name", "per_second_sampling"):
+        if k in cfg:
+            out[k] = cfg[k]
+    if "server" in cfg:
+        out["custom-server-configs"] = cfg["server"]
+    for k in ("port", "cluster_mode", "tls_mode"):
+        if k in cfg:
+            out[k] = cfg[k]
+    return out

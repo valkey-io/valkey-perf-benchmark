@@ -1,4 +1,4 @@
-"""Tests for every data tiering scenario in configs/tiering.json."""
+"""Tests for every data tiering scenario in read-write/@tiering."""
 
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -9,7 +9,7 @@ from benchmark import load_configs, validate_config, validate_cpu_allocation
 from utils.cpu_utils import calculate_client_cpu_ranges
 from valkey_benchmark import ClientRunner
 
-CONFIGS = load_configs("configs/tiering.json")
+CONFIGS = load_configs("read-write/@tiering")
 
 
 def _runner(config):

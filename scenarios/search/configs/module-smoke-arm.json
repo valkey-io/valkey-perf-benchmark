@@ -1,0 +1,65 @@
+{
+  "description": "Load 1000 documents and run one FT.SEARCH, cluster mode off and on, to check the module loads",
+  "config_name": "module-test-arm.json",
+  "test_name": "Module Framework Test (ARM)",
+  "seed": false,
+  "port": 6379,
+  "cluster_mode": [
+    false,
+    true
+  ],
+  "cluster_nodes": 2,
+  "cluster_ports": [
+    6379,
+    6380
+  ],
+  "cpu_allocation": {
+    "cores_per_server": 1,
+    "cores_per_client": 1
+  },
+  "bind_ip": "127.0.0.1",
+  "tls_mode": false,
+  "io_threads": 2,
+  "modules": [
+    {
+      "path": "../valkey-search/.build-release/libsearch.so",
+      "startup_args": [
+        "--use-coordinator"
+      ]
+    }
+  ],
+  "phases": [
+    {
+      "description": "Basic module functionality test",
+      "load": [
+        {
+          "id": "a",
+          "type": "write",
+          "cluster_execution": "single",
+          "setup_commands": [
+            "FT.CREATE idx ON HASH PREFIX 1 doc: SCHEMA title TEXT"
+          ],
+          "flush_before": true,
+          "dataset": "datasets/search_terms.csv",
+          "maxdocs": 1000,
+          "clients": 10,
+          "sequential": true,
+          "command": "HSET doc:{tag}:__rand_int__ title \"__field:term__\""
+        }
+      ],
+      "queries": [
+        {
+          "id": "b",
+          "type": "read",
+          "cluster_execution": "parallel",
+          "description": "Basic search query",
+          "dataset": "datasets/search_terms.csv",
+          "clients": 10,
+          "duration": 30,
+          "warmup": 5,
+          "command": "FT.SEARCH idx \"__field:term__\""
+        }
+      ]
+    }
+  ]
+}

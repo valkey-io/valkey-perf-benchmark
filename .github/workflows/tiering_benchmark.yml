@@ -19,7 +19,7 @@ on:
         default: "1"
         type: string
       groups:
-        description: "Test groups to run, e.g. 1,2 (empty = all groups in configs/tiering.json)"
+        description: "Test groups to run, e.g. 1,2 (empty = all groups of read-write/@tiering)"
         required: false
         default: ""
         type: string
@@ -33,7 +33,7 @@ on:
           - "mock"
           - "none"
       custom_config:
-        description: "Config JSON to run instead of configs/tiering.json, exactly as entered. engine is not applied to it"
+        description: "Config JSON to run instead of read-write/@tiering, exactly as entered. engine is not applied to it"
         required: false
         default: ""
         type: string
@@ -148,13 +148,14 @@ jobs:
           else
             RUN_CONFIG="$RUNNER_TEMP/tiering.json"
           fi
-          python - configs/tiering.json "$RUN_CONFIG" "$ENGINE" <<'EOF'
+          python - read-write/@tiering "$RUN_CONFIG" "$ENGINE" <<'EOF'
           import copy
           import json
           import os
           import sys
 
           from benchmark import validate_config, validate_cpu_allocation
+          from scenarios.lib import run_configs
 
           source, target, engine = sys.argv[1:]
           custom = os.environ["CUSTOM_CONFIG"].strip()
@@ -182,8 +183,7 @@ jobs:
               if name:
                   sys.exit("::error::config_name is only used with custom_config")
               name = engine_names[engine]
-              with open(source) as f:
-                  configs = json.load(f)
+              configs = run_configs(source)
               for cfg in configs:
                   server = cfg["custom-server-configs"]
                   if engine == "mock":

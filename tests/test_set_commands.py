@@ -1,4 +1,4 @@
-"""Tests for compiling a set_matrix block into test_groups."""
+"""Tests for the set-commands scenario: compiling a set_matrix block into test_groups."""
 
 import copy
 import json
@@ -8,7 +8,11 @@ import pytest
 
 from benchmark import validate_config
 from scripts.resolve_set_matrix import resolve
-from set_matrix import build_preload, compile_set_matrix, deep_merge
+from scenarios.lib import deep_merge, run_configs, runner
+
+_set_commands = runner("set-commands")
+build_preload = _set_commands.build_preload
+compile_set_matrix = _set_commands.compile_set_matrix
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -207,11 +211,11 @@ class TestBuildPreload:
 
 
 class TestShippedConfigs:
-    @pytest.mark.parametrize("name", ["set-commands.json", "set-commands-smoke.json"])
+    @pytest.mark.parametrize("name", ["set-commands/full", "set-commands/smoke"])
     def test_growing_listpack_sets_leave_room_below_the_listpack_limit(self, name):
         # set-max-listpack-entries defaults to 128: a set that grows past it
         # becomes a hashtable and fails the after-run encoding check.
-        cfg = json.loads((ROOT / "configs" / name).read_text())[0]
+        cfg = run_configs(name)[0]
         validate_config(cfg)
         grows = {c for c, v in cfg["set_matrix"]["commands"].items() if v.get("grows")}
         for s in (s for g in cfg["test_groups"] for s in g["scenarios"]):
@@ -222,10 +226,10 @@ class TestShippedConfigs:
 
     @pytest.mark.parametrize(
         "name, count",
-        [("set-commands.json", 683), ("set-commands-smoke.json", None)],
+        [("set-commands/full", 683), ("set-commands/smoke", None)],
     )
     def test_compiles_and_validates(self, name, count):
-        configs = json.loads((ROOT / "configs" / name).read_text())
+        configs = run_configs(name)
         for cfg in configs:
             validate_config(cfg)
             scenarios = [s for g in cfg["test_groups"] for s in g["scenarios"]]
@@ -361,7 +365,7 @@ class TestExpiredMixes:
         ],
     )
     def test_expired_count_keeps_one_live_and_one_expired(self, mix, members, expected):
-        from set_matrix import expired_count
+        expired_count = _set_commands.expired_count
 
         assert expired_count(mix, members) == expected
 

@@ -1,6 +1,6 @@
 name: Set Command Scenarios
 
-# Runs the set command matrix (configs/set-commands.json) against one Valkey
+# Runs the set command matrix (scenarios/set-commands/configs/full.json) against one Valkey
 # build: any repository and ref, including a pull request head such as
 # refs/pull/4959/head or a branch in a fork.
 on:
@@ -113,7 +113,7 @@ jobs:
         run: |
           mkdir -p "results/$VALKEY_SHA"
           python scripts/resolve_set_matrix.py \
-            --config configs/set-commands.json \
+            --config set-commands/full \
             --commands "$SCENARIO" \
             --overrides "$OVERRIDES" \
             --out "results/$VALKEY_SHA/resolved-config.json"

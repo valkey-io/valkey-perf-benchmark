@@ -1,0 +1,55 @@
+{
+  "description": "Zipfian 80/20 with 500 B and 5 KB values under a 512mb DRAM cap with FlashCache 10gb",
+  "test_name": "tiering",
+  "port": 6379,
+  "cluster_mode": false,
+  "tls_mode": false,
+  "build_args": [
+    "BUILD_EXT_STORAGE=yes"
+  ],
+  "io_threads": 1,
+  "cpu_allocation": {
+    "cores_per_server": 8,
+    "cores_per_client": 24
+  },
+  "server_configs": {
+    "maxmemory": "512mb",
+    "activedefrag": "yes",
+    "ext-storage-enabled": "yes",
+    "ext-storage-engine": "flashcache",
+    "ext-storage-path": "/mnt/nvme/flashcache",
+    "ext-storage-capacity": "10gb"
+  },
+  "per_second_sampling": true,
+  "keyspace": 2410744,
+  "item_size": 500,
+  "duration": 60,
+  "pipeline": 1,
+  "mix": {
+    "writes": 40,
+    "reads": 160
+  },
+  "zipfian": 1.0,
+  "keysize": 100,
+  "restart_before": true,
+  "populate_clients": 50,
+  "populate_retries": 20,
+  "groups": [
+    {
+      "group": 5,
+      "description": "Zipfian 80/20 with 500 B and 5 KB values, one per scenario under a 512mb DRAM cap, keyspace sized so 10% of the values fit in memory",
+      "cells": [
+        {
+          "id": "v500",
+          "description": "500 B values over 2410744 keys, GET (160 clients) and SET (40 clients), zipfian alpha 1.0"
+        },
+        {
+          "id": "v5k",
+          "description": "5 KB values over 776956 keys, GET (160 clients) and SET (40 clients), zipfian alpha 1.0",
+          "keyspace": 776956,
+          "item_size": 5000
+        }
+      ]
+    }
+  ]
+}

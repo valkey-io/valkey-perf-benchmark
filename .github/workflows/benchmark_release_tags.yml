@@ -104,7 +104,7 @@ jobs:
           echo "===== BENCHMARKING TAGS: $TAGS ====="
           python ./benchmark.py \
             --commits $TAGS \
-            --config ./configs/benchmark-config-tag-arm.json \
+            --config commands/tag-arm \
             --valkey-benchmark-path "$VALKEY_BENCHMARK_PATH" \
             --target-ip ${{ secrets.EC2_ARM64_IP }} \
             --results-dir "results" \
