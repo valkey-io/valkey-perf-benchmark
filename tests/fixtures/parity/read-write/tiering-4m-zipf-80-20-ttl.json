@@ -1,0 +1,64 @@
+{
+  "build_args": [
+    "BUILD_EXT_STORAGE=yes"
+  ],
+  "cluster_mode": false,
+  "cpu_allocation": {
+    "cores_per_client": 24,
+    "cores_per_server": 8
+  },
+  "custom-server-configs": {
+    "activedefrag": "yes",
+    "ext-storage-capacity": "8gb",
+    "ext-storage-enabled": "yes",
+    "ext-storage-engine": "flashcache",
+    "ext-storage-path": "/mnt/nvme/flashcache",
+    "maxmemory": "1gb"
+  },
+  "io-threads": 1,
+  "keyspacelen": [
+    4000000
+  ],
+  "per_second_sampling": true,
+  "port": 6379,
+  "test_groups": [
+    {
+      "description": "Zipfian 80/20 over 4M keys that expire 120 seconds after each write, under a 1gb DRAM cap with FlashCache tiering",
+      "group": 4,
+      "scenarios": [
+        {
+          "benchmark_args": [
+            "--zipfian 1.0"
+          ],
+          "data_size": 512,
+          "description": "Concurrent GET (160 clients) and SET with EX 120 (40 clients), zipfian alpha 1.0, 180 seconds so keys expire during the run",
+          "duration": 180,
+          "id": "zipfttl",
+          "keyspacelen": 4000000,
+          "pipeline": 1,
+          "populate_clients": 50,
+          "populate_retries": 20,
+          "populate_with": "SET aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa__rand_int__ __data__ EX 120",
+          "reads": [
+            {
+              "clients": 160,
+              "command": "GET aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa__rand_int__",
+              "id": "get"
+            }
+          ],
+          "restart_before": true,
+          "type": "mixed",
+          "writes": [
+            {
+              "clients": 40,
+              "command": "SET aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa__rand_int__ __data__ EX 120",
+              "id": "set"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "test_name": "tiering",
+  "tls_mode": false
+}

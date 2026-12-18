@@ -1,0 +1,67 @@
+{
+  "build_args": [
+    "BUILD_EXT_STORAGE=yes"
+  ],
+  "cluster_mode": false,
+  "cpu_allocation": {
+    "cores_per_client": 24,
+    "cores_per_server": 8
+  },
+  "custom-server-configs": {
+    "activedefrag": "yes",
+    "ext-storage-capacity": "8gb",
+    "ext-storage-enabled": "yes",
+    "ext-storage-engine": "flashcache",
+    "ext-storage-path": "/mnt/nvme/flashcache",
+    "maxmemory": "1gb"
+  },
+  "io-threads": 1,
+  "keyspacelen": [
+    4000000
+  ],
+  "per_second_sampling": true,
+  "port": 6379,
+  "test_groups": [
+    {
+      "description": "Uniform 80/20 mixed read/write over 4M keys under a 1gb DRAM cap with FlashCache tiering",
+      "group": 2,
+      "scenarios": [
+        {
+          "benchmark_args": [
+            "--keysize 100"
+          ],
+          "data_size": 512,
+          "description": "Concurrent GET (160 clients) and SET (40 clients), every key equally likely",
+          "duration": 60,
+          "id": "unif80",
+          "keyspacelen": 4000000,
+          "pipeline": 1,
+          "populate_benchmark_args": [
+            "--keysize 100"
+          ],
+          "populate_clients": 50,
+          "populate_retries": 20,
+          "populate_with": "SET",
+          "reads": [
+            {
+              "clients": 160,
+              "id": "get",
+              "test": "GET"
+            }
+          ],
+          "restart_before": true,
+          "type": "mixed",
+          "writes": [
+            {
+              "clients": 40,
+              "id": "set",
+              "test": "SET"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "test_name": "tiering",
+  "tls_mode": false
+}

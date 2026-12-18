@@ -1,0 +1,11 @@
+{
+  "description": "The data tiering nightly: its six cells, in order",
+  "configs": [
+    "tiering-4m-zipf-80-20",
+    "tiering-4m-uniform-80-20",
+    "tiering-4m-zipf-50-50",
+    "tiering-4m-zipf-80-20-ttl",
+    "tiering-500b-zipf-80-20",
+    "tiering-5kb-zipf-80-20"
+  ]
+}
