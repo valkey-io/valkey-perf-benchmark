@@ -102,6 +102,7 @@ jobs:
       CLUSTER_MODE: ${{ inputs.cluster_mode || '' }}
       SKIP_CONFIG_SET: ${{ inputs.skip_config_set && '1' || '' }}
       SKIP_PROFILING: ${{ (github.event_name == 'schedule' || inputs.skip_profiling) && '1' || '' }}
+    environment: benchmark-aws
     runs-on: [self-hosted, valkey-search-arm]
     timeout-minutes: ${{ fromJSON(inputs.timeout_minutes || '600') }}
     steps:

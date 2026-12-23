@@ -45,6 +45,7 @@ jobs:
       BRANCH: unstable
       MAX_COMMITS: ${{ inputs.max_commits || '1' }}
       NUM_RUN: ${{ inputs.num_runs || '5' }}
+    environment: benchmark-aws
     runs-on: [self-hosted, ec2-al-2023-benchmarking-arm64]
     timeout-minutes: 7200
     steps:

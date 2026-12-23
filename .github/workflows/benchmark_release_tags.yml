@@ -45,6 +45,7 @@ jobs:
     env:
       NUM_RUN: ${{ inputs.num_runs || 5 }}
       TAGS: ${{ inputs.tags }}
+    environment: benchmark-aws
     runs-on: [self-hosted, ec2-al-2023-benchmarking-arm64]
     timeout-minutes: 7200
     steps:
