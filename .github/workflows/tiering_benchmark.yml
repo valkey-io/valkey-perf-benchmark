@@ -83,6 +83,7 @@ jobs:
       PG_HOST: ${{ secrets.POSTGRESQL_ENDPOINT }}
       PG_DATABASE: ${{ secrets.RDS_DATABASE }}
       PG_USERNAME: ${{ secrets.RDS_USERNAME }}
+    environment: benchmark-aws
     runs-on: [self-hosted, data-tiering-benchmark-arm]
     timeout-minutes: ${{ fromJSON(inputs.timeout_minutes || '720') }}
     steps:
